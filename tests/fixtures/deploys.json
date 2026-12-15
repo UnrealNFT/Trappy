@@ -1,0 +1,258 @@
+{
+  "ed25519": {
+    "params": {
+      "recipientPublicKeyHex": "0202e5a88e2baf0306484eced583f8642902752668b4b91070dc2abd01d6304d2cd8",
+      "transferAmount": "67888662593",
+      "chainName": "casper",
+      "memo": "1781190158123",
+      "timestamp": "2026-12-11T15:22:38.123Z"
+    },
+    "hash": "355b9c0b9cc56ee7756dacc8082a7b12cccf26740b6298067da5463ba43a0c9e",
+    "unsigned": {
+      "approvals": [],
+      "hash": "355b9c0b9cc56ee7756dacc8082a7b12cccf26740b6298067da5463ba43a0c9e",
+      "header": {
+        "account": "01fe938324f38ba1e654c3ae3b9f6090f62a58214f106da04dfb1ad1bf8e70bbe9",
+        "body_hash": "66bfb54c2829e1a13b428e5350e021fc1cbdead52fd385f3f9ac5355940595b4",
+        "chain_name": "casper",
+        "dependencies": [],
+        "gas_price": 1,
+        "timestamp": "2026-12-11T15:22:38.123Z",
+        "ttl": "30m"
+      },
+      "payment": {
+        "ModuleBytes": {
+          "module_bytes": "",
+          "args": [
+            [
+              "amount",
+              {
+                "bytes": "0400e1f505",
+                "cl_type": "U512"
+              }
+            ]
+          ]
+        }
+      },
+      "session": {
+        "Transfer": {
+          "args": [
+            [
+              "amount",
+              {
+                "bytes": "0541c87ace0f",
+                "cl_type": "U512"
+              }
+            ],
+            [
+              "target",
+              {
+                "bytes": "0202e5a88e2baf0306484eced583f8642902752668b4b91070dc2abd01d6304d2cd8",
+                "cl_type": "PublicKey"
+              }
+            ],
+            [
+              "id",
+              {
+                "bytes": "012be734b79e010000",
+                "cl_type": {
+                  "Option": "U64"
+                }
+              }
+            ]
+          ]
+        }
+      }
+    },
+    "signed": {
+      "approvals": [
+        {
+          "signer": "01fe938324f38ba1e654c3ae3b9f6090f62a58214f106da04dfb1ad1bf8e70bbe9",
+          "signature": "0151e1acc6eb32e8ef525a757548caf2253cde3b25d1a5a21481e6ed314c79ab70156b5026f1b9d1a817ae474d658673728e7d2fc29b3318278a608988d1e22901"
+        }
+      ],
+      "hash": "355b9c0b9cc56ee7756dacc8082a7b12cccf26740b6298067da5463ba43a0c9e",
+      "header": {
+        "account": "01fe938324f38ba1e654c3ae3b9f6090f62a58214f106da04dfb1ad1bf8e70bbe9",
+        "body_hash": "66bfb54c2829e1a13b428e5350e021fc1cbdead52fd385f3f9ac5355940595b4",
+        "chain_name": "casper",
+        "dependencies": [],
+        "gas_price": 1,
+        "timestamp": "2026-12-11T15:22:38.123Z",
+        "ttl": "30m"
+      },
+      "payment": {
+        "ModuleBytes": {
+          "module_bytes": "",
+          "args": [
+            [
+              "amount",
+              {
+                "bytes": "0400e1f505",
+                "cl_type": "U512"
+              }
+            ]
+          ]
+        }
+      },
+      "session": {
+        "Transfer": {
+          "args": [
+            [
+              "amount",
+              {
+                "bytes": "0541c87ace0f",
+                "cl_type": "U512"
+              }
+            ],
+            [
+              "target",
+              {
+                "bytes": "0202e5a88e2baf0306484eced583f8642902752668b4b91070dc2abd01d6304d2cd8",
+                "cl_type": "PublicKey"
+              }
+            ],
+            [
+              "id",
+              {
+                "bytes": "012be734b79e010000",
+                "cl_type": {
+                  "Option": "U64"
+                }
+              }
+            ]
+          ]
+        }
+      }
+    },
+    "validates": true
+  },
+  "secp256k1": {
+    "params": {
+      "recipientPublicKeyHex": "0202e5a88e2baf0306484eced583f8642902752668b4b91070dc2abd01d6304d2cd8",
+      "transferAmount": "67888662593",
+      "chainName": "casper",
+      "memo": "1781190158123",
+      "timestamp": "2026-12-11T15:22:38.123Z"
+    },
+    "hash": "c3c8b85ecd6088715d7cf8f9d7b083ea2a17f7d37fa6d7140627e696fea509ff",
+    "unsigned": {
+      "approvals": [],
+      "hash": "c3c8b85ecd6088715d7cf8f9d7b083ea2a17f7d37fa6d7140627e696fea509ff",
+      "header": {
+        "account": "020266eabb644cbd24cb56a5da8d09d3d4b4ca1733a15448f1970245eb52bb18e897",
+        "body_hash": "66bfb54c2829e1a13b428e5350e021fc1cbdead52fd385f3f9ac5355940595b4",
+        "chain_name": "casper",
+        "dependencies": [],
+        "gas_price": 1,
+        "timestamp": "2026-12-11T15:22:38.123Z",
+        "ttl": "30m"
+      },
+      "payment": {
+        "ModuleBytes": {
+          "module_bytes": "",
+          "args": [
+            [
+              "amount",
+              {
+                "bytes": "0400e1f505",
+                "cl_type": "U512"
+              }
+            ]
+          ]
+        }
+      },
+      "session": {
+        "Transfer": {
+          "args": [
+            [
+              "amount",
+              {
+                "bytes": "0541c87ace0f",
+                "cl_type": "U512"
+              }
+            ],
+            [
+              "target",
+              {
+                "bytes": "0202e5a88e2baf0306484eced583f8642902752668b4b91070dc2abd01d6304d2cd8",
+                "cl_type": "PublicKey"
+              }
+            ],
+            [
+              "id",
+              {
+                "bytes": "012be734b79e010000",
+                "cl_type": {
+                  "Option": "U64"
+                }
+              }
+            ]
+          ]
+        }
+      }
+    },
+    "signed": {
+      "approvals": [
+        {
+          "signer": "020266eabb644cbd24cb56a5da8d09d3d4b4ca1733a15448f1970245eb52bb18e897",
+          "signature": "02cc00d0e36ce50c1caacc06fc637539bdd34280eda924f4dbb52d844d2d0737d87e32f71755acadd3853c0c129e7a3f0ba4b59c0a4270a1ba75e110e7e70aa299"
+        }
+      ],
+      "hash": "c3c8b85ecd6088715d7cf8f9d7b083ea2a17f7d37fa6d7140627e696fea509ff",
+      "header": {
+        "account": "020266eabb644cbd24cb56a5da8d09d3d4b4ca1733a15448f1970245eb52bb18e897",
+        "body_hash": "66bfb54c2829e1a13b428e5350e021fc1cbdead52fd385f3f9ac5355940595b4",
+        "chain_name": "casper",
+        "dependencies": [],
+        "gas_price": 1,
+        "timestamp": "2026-12-11T15:22:38.123Z",
+        "ttl": "30m"
+      },
+      "payment": {
+        "ModuleBytes": {
+          "module_bytes": "",
+          "args": [
+            [
+              "amount",
+              {
+                "bytes": "0400e1f505",
+                "cl_type": "U512"
+              }
+            ]
+          ]
+        }
+      },
+      "session": {
+        "Transfer": {
+          "args": [
+            [
+              "amount",
+              {
+                "bytes": "0541c87ace0f",
+                "cl_type": "U512"
+              }
+            ],
+            [
+              "target",
+              {
+                "bytes": "0202e5a88e2baf0306484eced583f8642902752668b4b91070dc2abd01d6304d2cd8",
+                "cl_type": "PublicKey"
+              }
+            ],
+            [
+              "id",
+              {
+                "bytes": "012be734b79e010000",
+                "cl_type": {
+                  "Option": "U64"
+                }
+              }
+            ]
+          ]
+        }
+      }
+    },
+    "validates": true
+  }
+}

@@ -1,0 +1,38 @@
+services:
+  # Trappy — Autonomous Telegram Agent (worker, no web port needed)
+  - type: worker
+    name: trappy-agent
+    runtime: docker
+    region: oregon
+    plan: free
+    dockerfilePath: ./Dockerfile
+    envVars:
+      # Secrets (set these in Render dashboard — never commit them)
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: ALLOWED_USER_IDS
+        sync: false
+      - key: OPENROUTER_API_KEY
+        sync: false
+      - key: CASPER_PRIVATE_KEY
+        sync: false
+      - key: CASPER_KEY_ALGORITHM
+        sync: false
+      - key: LLM_MODEL
+        sync: false
+      - key: TRAPPY_SYSTEM_PROMPT
+        sync: false
+      - key: BRAVE_SEARCH_API_KEY
+        sync: false
+      - key: TRAPPIST_API
+        value: https://trappistai-backend.onrender.com
+      - key: AUTO_PAY_USD
+        value: "1.0"
+      - key: MAX_X402_USD
+        value: "1"
+      - key: NETWORK
+        value: testnet
+      - key: WEBAPP_URL
+        value: https://appbot.netlify.app
+      - key: NETLIFY_TOKEN
+        sync: false

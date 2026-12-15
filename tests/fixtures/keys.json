@@ -1,0 +1,10 @@
+{
+  "ed25519": {
+    "pem": "-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEILuhUEPw6lzvqb6xvO/8y6EI9SpE7QAchqiPj7qbjS/G\n-----END PRIVATE KEY-----\n",
+    "publicKey": "01fe938324f38ba1e654c3ae3b9f6090f62a58214f106da04dfb1ad1bf8e70bbe9"
+  },
+  "secp256k1": {
+    "pem": "-----BEGIN EC PRIVATE KEY-----\nMHQCAQEEIHdljbB1vHGFR8rUEuMruFSfb8UFeMFUhpSuPrFmtecaoAcGBSuBBAAK\noUQDQgAEZuq7ZEy9JMtWpdqNCdPUtMoXM6FUSPGXAkXrUrsY6JeMB3pDaePUvJR6\nGNef2e4UqnHxrJPkXm1d4jFAG5hqoA==\n-----END EC PRIVATE KEY-----",
+    "publicKey": "020266eabb644cbd24cb56a5da8d09d3d4b4ca1733a15448f1970245eb52bb18e897"
+  }
+}
