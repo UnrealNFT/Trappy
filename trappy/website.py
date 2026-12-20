@@ -78,9 +78,30 @@ async def write_page(llm: LLM, instructions: str, current: str | None = None) ->
                 f"{instructions}")
     else:
         user = instructions
-    reply = await llm.chat([{"role": "system", "content": WRITER_PROMPT}, {"role": "user", "content": user}],
-                           tools=[], max_tokens=12000)
-    return clean_html(reply["content"])
+    # Retry up to 3 times: some models (e.g. GLM 5.3 Flash) sometimes return empty
+    # or use all tokens on reasoning without producing HTML.
+    last_error = None
+    for attempt in range(3):
+        try:
+            reply = await llm.chat(
+                [{"role": "system", "content": WRITER_PROMPT}, {"role": "user", "content": user}],
+                tools=[], max_tokens=16000,
+            )
+            content = reply.get("content", "")
+            if content and content.strip() and content.strip().lower().startswith(("<!doctype", "<html")):
+                return clean_html(content)
+            # If the model returned reasoning but no HTML, retry with a shorter prompt
+            if attempt < 2:
+                user = (f"IMPORTANT: Output ONLY the HTML document, starting with <!DOCTYPE html>. "
+                        f"No explanation, no reasoning. Just the HTML code.\n\n{user}")
+                continue
+            return clean_html(content)
+        except WebsiteError as exc:
+            last_error = exc
+            if attempt < 2:
+                continue
+            raise
+    raise last_error or WebsiteError("The model did not return a web page, please try again")
 
 
 @dataclass

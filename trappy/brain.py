@@ -63,8 +63,14 @@ class LLM:
 
         message = choices[0].get("message", {})
         message["content"] = message.get("content") or ""
+        # Some models (e.g. GLM 5.3 Flash) use reasoning tokens before answering.
+        # If content is empty but reasoning exists, use the reasoning as content.
         if not message["content"].strip() and not message.get("tool_calls"):
-            message["content"] = "(the model returned an empty answer, please rephrase)"
+            reasoning = message.get("reasoning") or ""
+            if reasoning.strip():
+                message["content"] = reasoning
+            else:
+                message["content"] = "(the model returned an empty answer, please rephrase)"
         return message
 
     async def _deny(self, offer: x402.Offer) -> bool:
