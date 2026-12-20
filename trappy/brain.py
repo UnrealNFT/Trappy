@@ -64,7 +64,8 @@ class LLM:
         message = choices[0].get("message", {})
         message["content"] = message.get("content") or ""
         # Some models (e.g. GLM 5.3 Flash) use reasoning tokens before answering.
-        # If content is empty but reasoning exists, use the reasoning as content.
+        # If content is empty but reasoning exists, use the reasoning as content
+        # (better than empty — the caller can decide what to do with it).
         if not message["content"].strip() and not message.get("tool_calls"):
             reasoning = message.get("reasoning") or ""
             if reasoning.strip():

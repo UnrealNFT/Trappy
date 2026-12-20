@@ -464,6 +464,25 @@ TOOLS = [
     {
         "type": "function",
         "function": {
+            "name": "get_tweets",
+            "description": (
+                "Get recent tweets from a Twitter/X account using the fxtwitter API (free, no API key needed). "
+                "Returns tweet text, author, stats (likes, retweets, views), media URLs, and dates. "
+                "Use this when the user asks to read tweets, check a Twitter account, or see what someone posted."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "username": {"type": "string", "description": "The Twitter/X username without @ (e.g. ScreenerLand, CasperNetwork)"},
+                    "count": {"type": "integer", "description": "Number of tweets to fetch (default 5, max 20)"},
+                },
+                "required": ["username"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "list_assets",
             "description": (
                 "List all assets (logo, video, music, 3D model, edited image) already generated in this conversation. "
@@ -559,7 +578,8 @@ class Toolbox:
                    "get_token_holders": self._get_token_holders,
                    "find_token": self._find_token,
                    "transfer_cspr": self._transfer_cspr,
-                   "track_deploy": self._track_deploy}.get(name)
+                   "track_deploy": self._track_deploy,
+                   "get_tweets": self._get_tweets}.get(name)
         if handler is None:
             return {"error": f"Unknown tool {name}"}
         try:
@@ -1345,6 +1365,64 @@ class Toolbox:
                     "note": f"Deploy not found yet: {exc}"}
         except Exception as exc:
             return {"error": f"Could not check deploy: {exc}"}
+
+    async def _get_tweets(self, args, chat_id, user_id, chat) -> dict:
+        """Get recent tweets from a Twitter/X account via fxtwitter API (free, no key).
+        Fallback to Jina Reader if fxtwitter returns 500."""
+        import httpx as _httpx
+        username = str(args.get("username", "")).strip().lstrip("@")
+        if not username:
+            return {"error": "Give a Twitter/X username (e.g. ScreenerLand)"}
+        count = min(int(args.get("count", 5)), 20)
+        try:
+            async with _httpx.AsyncClient(timeout=15) as client:
+                # Try fxtwitter first
+                resp = await client.get(
+                    f"https://api.fxtwitter.com/2/profile/{username}/statuses",
+                    headers={"User-Agent": "Trappy/1.0"},
+                    timeout=15,
+                )
+                if resp.status_code == 200:
+                    data = resp.json()
+                    tweets_raw = data.get("tweets", []) if isinstance(data, dict) else []
+                    if tweets_raw:
+                        tweets = []
+                        for t in tweets_raw[:count]:
+                            tweets.append({
+                                "text": t.get("text", "")[:500],
+                                "author": t.get("author", {}).get("screen_name", username),
+                                "likes": t.get("favorite_count", 0),
+                                "retweets": t.get("retweet_count", 0),
+                                "views": t.get("views", 0),
+                                "created_at": t.get("created_at", ""),
+                                "url": t.get("url", ""),
+                                "media": [m.get("url", "") for m in t.get("media", {}).get("all", [])] if t.get("media") else [],
+                            })
+                        return {
+                            "username": username,
+                            "count": len(tweets),
+                            "tweets": tweets,
+                            "source": "fxtwitter",
+                            "note": f"Found {len(tweets)} recent tweets from @{username}.",
+                        }
+                # Fallback: Jina Reader (r.jina.ai) — reads the X profile page as text
+                jina_resp = await client.get(
+                    f"https://r.jina.ai/https://x.com/{username}",
+                    headers={"User-Agent": "Trappy/1.0"},
+                    timeout=20,
+                )
+                if jina_resp.status_code == 200:
+                    text = jina_resp.text[:8000]
+                    return {
+                        "username": username,
+                        "count": 1,
+                        "source": "jina",
+                        "raw_text": text,
+                        "note": f"fxtwitter returned {resp.status_code}, used Jina Reader fallback. The raw text of @{username}'s X profile is in 'raw_text'. Extract the tweets from it.",
+                    }
+                return {"error": f"Both fxtwitter ({resp.status_code}) and Jina ({jina_resp.status_code}) failed for @{username}"}
+        except Exception as exc:
+            return {"error": f"Could not fetch tweets: {exc}"}
 
     def _summary(self, network: str, request: TokenRequest, cost: dict) -> str:
         lines = [

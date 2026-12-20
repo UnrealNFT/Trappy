@@ -209,6 +209,7 @@ class Agent:
                          "get_token_holders": "👥 Fetching token holders…",
                          "transfer_cspr": "💸 Preparing transfer…",
                          "track_deploy": "📡 Tracking deploy…",
+                         "get_tweets": "🐦 Fetching tweets…",
                          "current_network": "🌐 Checking network…",
                          "switch_network": "🌐 Switching network…",
                          "list_assets": "📦 Listing assets…",

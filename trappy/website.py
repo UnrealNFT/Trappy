@@ -78,30 +78,23 @@ async def write_page(llm: LLM, instructions: str, current: str | None = None) ->
                 f"{instructions}")
     else:
         user = instructions
-    # Retry up to 3 times: some models (e.g. GLM 5.3 Flash) sometimes return empty
-    # or use all tokens on reasoning without producing HTML.
-    last_error = None
-    for attempt in range(3):
-        try:
-            reply = await llm.chat(
-                [{"role": "system", "content": WRITER_PROMPT}, {"role": "user", "content": user}],
-                tools=[], max_tokens=16000,
-            )
-            content = reply.get("content", "")
-            if content and content.strip() and content.strip().lower().startswith(("<!doctype", "<html")):
-                return clean_html(content)
-            # If the model returned reasoning but no HTML, retry with a shorter prompt
-            if attempt < 2:
-                user = (f"IMPORTANT: Output ONLY the HTML document, starting with <!DOCTYPE html>. "
-                        f"No explanation, no reasoning. Just the HTML code.\n\n{user}")
-                continue
+    # One call, like the standalone version — fast and simple.
+    # Only retry once if the model returned truly empty (not reasoning).
+    for attempt in range(2):
+        reply = await llm.chat(
+            [{"role": "system", "content": WRITER_PROMPT}, {"role": "user", "content": user}],
+            tools=[], max_tokens=12000,
+        )
+        content = reply.get("content", "")
+        if content and content.strip():
+            # Got something — try to clean it (handles both HTML and reasoning-as-content)
             return clean_html(content)
-        except WebsiteError as exc:
-            last_error = exc
-            if attempt < 2:
-                continue
-            raise
-    raise last_error or WebsiteError("The model did not return a web page, please try again")
+        # Truly empty (no content at all) — retry once with a more direct prompt
+        if attempt < 1:
+            user = (f"IMPORTANT: Output ONLY the HTML document, starting with <!DOCTYPE html>. "
+                    f"No explanation, no reasoning. Just the HTML code.\n\n{user}")
+            continue
+    raise WebsiteError("The model did not return a web page, please try again")
 
 
 @dataclass

@@ -1,7 +1,7 @@
 # Trappy 🤖
 
 **Autonomous Telegram agent for the Casper blockchain.**  
-Powered by 21 tools + x402 payments.
+Powered by 27 tools + x402 payments. Deployed on Render 24/7.
 
 A small, open-source **Telegram agent** that creates images, music, videos, 3D models, websites and **Casper tokens** for you, and pays for everything by itself with **x402** (native CSPR payments). You talk to it in plain language, an LLM understands you, and the bot does the rest with the wallet key you gave it. The key never leaves your machine.
 
@@ -51,7 +51,7 @@ Talk to it, or use the commands:
 | `/sessions` | session dashboard (inline buttons) |
 | `/reset` | forget the conversation |
 
-## Tools (21)
+## Tools (27)
 
 The LLM chooses which tool to call based on what you say. You don't need commands — just talk.
 
@@ -70,14 +70,20 @@ The LLM chooses which tool to call based on what you say. You don't need command
 | `current_network` | free | Check current network (testnet/mainnet) |
 | `switch_network` | free | Switch network |
 | `wallet_info` | free | Wallet address + balance |
-| `write_website` | free | Write static HTML website |
+| `write_website` | free | Write static HTML website (ZIP + HTML + Approve/Regenerate/Publish buttons) |
 | `publish_website` | free | Publish on ship.page |
 | `web_search` | free | Brave Search API + headless browser |
 | `browse_page` | free | Read any URL (httpx + headless browser) |
 | `screenshot_page` | free | Screenshot any URL |
-| `get_account_info` | free | Casper account info (mainnet + testnet) |
+| `get_account_info` | free | Casper account info (mainnet + testnet, Ed25519 + secp256k1) |
 | `get_latest_block` | free | Latest Casper block |
 | `get_token_info` | free | CEP-18 token info by contract hash |
+| `get_cspr_price` | free | Current CSPR price in USD (cspr.cloud API) |
+| `get_token_holders` | free | List holders of a CEP-18 token (cspr.cloud API) |
+| `find_token` | free | Find a token on Ghostminter by symbol |
+| `transfer_cspr` | CSPR | Transfer CSPR to any address (prepare → confirm → sign → send) |
+| `track_deploy` | free | Check deploy status (pending/executed/failed) |
+| `get_tweets` | free | Read tweets from any X/Twitter account (fxtwitter API, no key needed) |
 
 ## Sessions
 
@@ -174,16 +180,24 @@ the confirmation gate, access control and the LLM loop. No network is needed.
 - ✅ Music, video, 3D and text-to-speech through x402 endpoints (HeartMuLa, MiniMax, Seedance, Hunyuan, Tripo3D, Edge TTS)
 - ✅ Photo and video upload from Telegram gallery (vision + edit_image)
 - ✅ Session management (/save, /load, /sessions with inline dashboard)
-- ✅ Permanent asset storage (catbox.moe re-upload, no more 7-day expiration)
+- ✅ Permanent asset storage (backend R2/CloudFront + catbox.moe fallback)
 - ✅ Network awareness (current_network + switch_network tools)
 - ✅ Web search (Brave Search API + Obscura headless browser)
 - ✅ Screenshot any URL (Obscura)
 - ✅ Browse any page (httpx + Obscura, GitHub raw auto)
-- ✅ On-chain data (get_account_info, get_token_info, get_latest_block — mainnet + testnet)
-- Deploy Trappy on Render for 24/7 availability
-- Integrate Trappy into TrappistAI bot (free vs paid tiers)
-- Replace ship.page with ScreenerLand hosting (update without changing URL)
-- Telegram Mini App (session dashboard, asset gallery, project management)
+- ✅ On-chain data (get_account_info, get_token_info, get_latest_block — mainnet + testnet, Ed25519 + secp256k1)
+- ✅ CSPR price (get_cspr_price — cspr.cloud API)
+- ✅ Token holders (get_token_holders — cspr.cloud API)
+- ✅ Transfer CSPR (transfer_cspr — prepare → confirm → sign → send, human gate)
+- ✅ Track deploy (track_deploy — pending/executed/failed status)
+- ✅ Find token on Ghostminter (find_token — by symbol)
+- ✅ Website with ZIP + Approve/Regenerate/Publish buttons
+- ✅ Deploy Trappy on Render for 24/7 availability
+- 🔜 Integrate Trappy into TrappistAI bot (free vs paid tiers via /llm)
+- 🔜 Replace ship.page with ScreenerLand hosting
+- 🔜 Telegram Mini App (session dashboard, asset gallery, project management)
+- 🔜 Staking tools (delegate/undelegate via Casper)
+- 🔜 DEX tools (swaps via CSPR.trade)
 
 ## License
 
