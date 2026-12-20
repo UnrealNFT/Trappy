@@ -52,7 +52,16 @@ class LLM:
         except ValueError as exc:
             raise LLMError("The LLM returned an unreadable answer") from exc
 
-        message = body.get("choices", [{}])[0].get("message", {})
+        # Some providers return 200 with an error body (e.g. "no credits", rate limited)
+        if body.get("error"):
+            err_msg = body["error"].get("message", str(body["error"])) if isinstance(body["error"], dict) else str(body["error"])
+            raise LLMError(f"The LLM refused to answer: {err_msg}")
+
+        choices = body.get("choices") or []
+        if not choices:
+            raise LLMError("The LLM returned no choices (the model may be unavailable or out of credits)")
+
+        message = choices[0].get("message", {})
         message["content"] = message.get("content") or ""
         if not message["content"].strip() and not message.get("tool_calls"):
             message["content"] = "(the model returned an empty answer, please rephrase)"

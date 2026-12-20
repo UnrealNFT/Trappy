@@ -857,13 +857,10 @@ class Toolbox:
             assets = self.get_assets(chat_id)
             if "website" in assets:
                 project_url = assets["website"]
-        if not project_url:
-            return {"error": "No website link found. Either publish a website first (publish_website), "
-                             "or provide a project_url (the website or Telegram link for the token)."}
         request = TokenRequest(
             name=str(args.get("name", "")), symbol=str(args.get("symbol", "")),
             description=str(args.get("description", "")), logo_url=logo_url or "https://logo.pending",
-            initial_buy_cspr=buy, project_uri=project_url,
+            initial_buy_cspr=buy, project_uri=project_url or token_flow.DEFAULT_PROJECT_URI,
         ).normalized()
         request.check()  # cheap checks first: nothing is paid for an invalid request
 

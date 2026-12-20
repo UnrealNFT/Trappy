@@ -376,6 +376,9 @@ class TrappyBot:
             self.toolbox.assets.pop(chat_id, None)
             self.toolbox._save_assets()
             self.toolbox.active_jobs.pop(chat_id, None)
+            # New session = truly fresh: forget the published site too
+            import shutil as _sh
+            _sh.rmtree(self.toolbox.sites._dir(chat_id), ignore_errors=True)
             await query.edit_message_text(
                 f"🆕 New session started.\nPrevious saved as `{name}`.\nConversation reset — start fresh!"
             )
