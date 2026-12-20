@@ -654,6 +654,63 @@ class TrappyBot:
                 answer = "Something went wrong on my side. Nothing was lost, please try again."
         await chat.say(answer)
 
+    async def document_message(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Handle incoming documents (PDF, ZIP, PNG, etc.): download, describe, and inject into conversation."""
+        if not self._allowed(update) or not update.message or not update.message.document:
+            return
+        chat_id, user_id = update.effective_chat.id, update.effective_user.id
+        chat = TelegramChat(context.bot, chat_id)
+        doc = update.message.document
+        file = await context.bot.get_file(doc.file_id)
+        # Preserve original extension, fallback to .bin
+        orig_name = doc.file_name or "file"
+        ext = "." + orig_name.rsplit(".", 1)[-1] if "." in orig_name else ".bin"
+        doc_path = self.settings.data_dir / f"doc_{chat_id}_{int(asyncio.get_event_loop().time())}{ext}"
+        doc_path.parent.mkdir(parents=True, exist_ok=True)
+        await file.download_to_drive(str(doc_path))
+        caption = update.message.caption or "(no caption)"
+        file_size_kb = doc_path.stat().st_size / 1024
+        # Build a description of the file for the LLM
+        file_info = (f"The user sent a file: {orig_name} ({file_size_kb:.0f} KB, saved at {doc_path}). "
+                     f"Caption: {caption}. ")
+        # If it's an image (png, jpg, jpeg, gif, webp), inject it so the LLM can see it
+        img_exts = (".png", ".jpg", ".jpeg", ".gif", ".webp")
+        if ext.lower() in img_exts:
+            try:
+                img_url = await self.toolbox.client.upload_image(
+                    doc_path.read_bytes()
+                )
+                file_info += f"[Image hosted at {img_url} — use this URL with edit_image if the user asks to edit it.]"
+                self.toolbox.store_asset(chat_id, "user_image", img_url)
+            except Exception as exc:
+                log.warning("upload document image failed: %s", exc)
+            async with self._lock(chat_id):
+                await update.effective_chat.send_action("typing")
+                try:
+                    answer = await self.agent.handle_photo(str(doc_path), file_info, chat_id=chat_id, user_id=user_id, chat=chat)
+                except LLMError as exc:
+                    answer = str(exc)
+                except Exception:
+                    log.exception("document conversation failed")
+                    answer = "Something went wrong on my side. Nothing was lost, please try again."
+            await chat.say(answer)
+            return
+        # For non-image files (PDF, ZIP, etc.), tell the LLM what was received
+        # The LLM can't read the file content directly, but it knows it exists
+        file_info += ("The file is saved locally but I cannot read its contents directly. "
+                      "If the user asks about the contents, tell them to describe what they need "
+                      "or to paste the relevant text.")
+        async with self._lock(chat_id):
+            await update.effective_chat.send_action("typing")
+            try:
+                answer = await self.agent.handle(file_info, chat_id=chat_id, user_id=user_id, chat=chat)
+            except LLMError as exc:
+                answer = str(exc)
+            except Exception:
+                log.exception("document conversation failed")
+                answer = "Something went wrong on my side. Nothing was lost, please try again."
+        await chat.say(answer)
+
     def build(self) -> Application:
         app = Application.builder().token(self.settings.telegram_token).concurrent_updates(True).build()
         for name, handler in (("start", self.start), ("help", self.help), ("wallet", self.wallet),
@@ -665,4 +722,5 @@ class TrappyBot:
         app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, self.message))
         app.add_handler(MessageHandler(filters.PHOTO, self.photo_message))
         app.add_handler(MessageHandler(filters.VIDEO | (filters.Document.VIDEO), self.video_message))
+        app.add_handler(MessageHandler(filters.Document.ALL & ~(filters.Document.VIDEO | filters.Document.IMAGE), self.document_message))
         return app
