@@ -10,7 +10,7 @@ from trappy.memory import Memory, prepare_messages, trim
 
 
 def settings(tmp_path):
-    return Settings("t", frozenset({1}), "https://api", "k", None, "llm-key", "https://llm.test/v1", "z-ai/glm-4.7-flash",
+    return Settings("t", frozenset({1}), "https://api", "k", None, "llm-key", "https://llm.test/v1", "test-model",
                     "testnet", 0.05, 1.0, tmp_path)
 
 
@@ -28,7 +28,7 @@ async def test_chat_sends_the_model_tools_and_key_and_returns_the_message(tmp_pa
 
     message = await llm_with(tmp_path, handler).chat([{"role": "user", "content": "yo"}], [{"type": "function"}])
     body = json.loads(seen[0].content)
-    assert message["content"] == "hi" and body["model"] == "z-ai/glm-4.7-flash" and body["tools"] == [{"type": "function"}]
+    assert message["content"] == "hi" and body["model"] == "test-model" and body["tools"] == [{"type": "function"}]
     assert seen[0].headers["authorization"] == "Bearer llm-key" and str(seen[0].url) == "https://llm.test/v1/chat/completions"
 
 

@@ -176,7 +176,7 @@ class Agent:
             if hasattr(chat, 'status'):
                 await chat.status(f"Thinking… (step {step + 1}/{MAX_STEPS})")
             reply = await self.llm.chat(prepare_messages(messages), TOOLS)
-            # Retry on empty answer (GLM 5.3 Flash sometimes returns empty)
+            # Retry on empty answer (some models sometimes return empty)
             if not reply.get("content", "").strip() and not reply.get("tool_calls"):
                 log.warning("Empty answer at step %d, retrying…", step + 1)
                 messages.append(_assistant_entry(reply))

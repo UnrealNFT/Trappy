@@ -7,6 +7,7 @@ GOOD = {
     "TELEGRAM_BOT_TOKEN": "123:telegram-secret",
     "ALLOWED_USER_IDS": "11, 22",
     "OPENROUTER_API_KEY": "sk-or-secret",
+    "LLM_MODEL": "test-model",
     "CASPER_PRIVATE_KEY": KEY,
 }
 
@@ -14,7 +15,7 @@ GOOD = {
 def test_minimal_environment_works_with_safe_defaults():
     s = load_settings(dict(GOOD))
     assert s.allowed_user_ids == {11, 22}
-    assert s.network == "testnet" and s.llm_model == "z-ai/glm-4.7-flash"
+    assert s.network == "testnet" and s.llm_model == "test-model"
     assert s.trappist_api == "https://trappistai-backend.onrender.com"
     assert s.auto_pay_usd == 0.05 and s.max_x402_usd == 1.0
 
@@ -23,6 +24,7 @@ def test_minimal_environment_works_with_safe_defaults():
     ("TELEGRAM_BOT_TOKEN", "TELEGRAM_BOT_TOKEN"),
     ("ALLOWED_USER_IDS", "ALLOWED_USER_IDS"),
     ("OPENROUTER_API_KEY", "OPENROUTER_API_KEY"),
+    ("LLM_MODEL", "LLM_MODEL"),
     ("CASPER_PRIVATE_KEY", "CASPER_PRIVATE_KEY"),
 ])
 def test_each_missing_setting_is_named(missing, hint):
