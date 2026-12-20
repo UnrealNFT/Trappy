@@ -26,6 +26,7 @@ class Settings:
     max_x402_usd: float  # never pay more than this for one request, whatever the server asks
     data_dir: Path
     netlify_token: str = field(default="", repr=False)  # optional: only needed to publish websites
+    cspr_cloud_key: str = field(default="", repr=False)  # optional: cspr.cloud API key for advanced tools
 
 
 def _read_key_secret(env) -> str:
@@ -96,4 +97,5 @@ def load_settings(env=None) -> Settings:
         max_x402_usd=_number(env, "MAX_X402_USD", 1.0),
         data_dir=Path(env.get("DATA_DIR", "data")).expanduser(),
         netlify_token=env.get("NETLIFY_TOKEN", "").strip(),
+        cspr_cloud_key=env.get("CSPR_CLOUD_KEY", "").strip(),
     )

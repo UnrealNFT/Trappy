@@ -23,7 +23,10 @@ log = logging.getLogger("trappy")
 
 
 def main() -> int:
-    load_dotenv(os.path.join(os.path.dirname(__file__), ".env"))
+    # Load .env if it exists (local dev). On Render, env vars are already set.
+    env_path = os.path.join(os.path.dirname(__file__), ".env")
+    if os.path.exists(env_path):
+        load_dotenv(env_path)
     logging.basicConfig(format="%(asctime)s %(levelname)s %(name)s: %(message)s", level=logging.INFO)
     # httpx logs full URLs, and a Telegram URL contains the bot token: keep them out of the logs
     for noisy in ("httpx", "httpcore"):

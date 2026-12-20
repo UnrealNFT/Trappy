@@ -136,6 +136,23 @@ class TelegramChat:
             reply_markup=keyboard,
         )
 
+    async def ask_website_approval(self, chat_id: int, html_path: str, zip_path: str) -> None:
+        """Send the website HTML + ZIP with Approve/Regenerate buttons."""
+        from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+        # Send the HTML file
+        await self.bot.send_document(self.chat_id, html_path,
+                                      caption="🌐 Your website (open it in a browser).")
+        # Send the ZIP
+        await self.bot.send_document(self.chat_id, zip_path,
+                                      caption="📦 ZIP (drag to Netlify Drop to publish).")
+        # Send approval buttons
+        keyboard = InlineKeyboardMarkup([[
+            InlineKeyboardButton("✅ Approve", callback_data=f"site_ok:{chat_id}"),
+            InlineKeyboardButton("🔄 Regenerate", callback_data=f"site_regen:{chat_id}"),
+            InlineKeyboardButton("🚀 Publish", callback_data=f"site_pub:{chat_id}"),
+        ]])
+        await self.bot.send_message(self.chat_id, "Does it look good?", reply_markup=keyboard)
+
 
 class TrappyBot:
     def __init__(self, settings: Settings, key: casper.CasperKey, agent: Agent, toolbox: Toolbox):
@@ -210,8 +227,13 @@ class TrappyBot:
 
     async def reset(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         if self._allowed(update):
-            self.agent.memory.reset(update.effective_chat.id)
-            await update.message.reply_text("Conversation forgotten.")
+            chat_id = update.effective_chat.id
+            self.agent.memory.reset(chat_id)
+            # Clear assets too so the bot doesn't reference old projects
+            self.toolbox.assets.pop(chat_id, None)
+            self.toolbox._save_assets()
+            self.toolbox.active_jobs.pop(chat_id, None)
+            await update.message.reply_text("Conversation forgotten. Fresh start!")
 
     def _sessions_dir(self) -> Path:
         return self.settings.data_dir / "sessions"
@@ -536,6 +558,60 @@ class TrappyBot:
                     await chat.say(f"Could not regenerate: {result['error']}")
             else:
                 await chat.say("This logo approval is no longer valid.")
+        elif action == "site_ok":
+            await query.edit_message_reply_markup(reply_markup=None)
+            self.agent.remember(chat_id, "The user approved the website.")
+            await chat.say("✅ Website approved! Say 'publie' to put it online, or ask me to change anything.")
+        elif action == "site_regen":
+            await query.edit_message_reply_markup(reply_markup=None)
+            await chat.say("🔄 Regenerating the website...")
+            async with self._lock(chat_id):
+                # Get the last instructions from memory or use a generic one
+                result = await self.toolbox.run(
+                    "write_website", {"instructions": "Redesign the website with a fresh look", "modify": True},
+                    chat_id=chat_id, user_id=user_id, chat=chat
+                )
+            if "error" in result:
+                await chat.say(f"Could not regenerate: {result['error']}")
+        elif action == "site_pub":
+            await query.edit_message_reply_markup(reply_markup=None)
+            await chat.say("🚀 Publishing...")
+            async with self._lock(chat_id):
+                result = await self.toolbox.run(
+                    "publish_website", {}, chat_id=chat_id, user_id=user_id, chat=chat
+                )
+            if "error" in result:
+                await chat.say(f"Could not publish: {result['error']}")
+        elif action == "xfer_ok":
+            # User confirmed the CSPR transfer — send it
+            transfer = self.toolbox.pending_transfers.get(value)
+            if not transfer or transfer.user_id != user_id:
+                await query.edit_message_reply_markup(reply_markup=None)
+                await chat.say("This transfer is no longer valid.")
+                return
+            await query.edit_message_reply_markup(reply_markup=None)
+            await chat.say("💸 Sending transfer...")
+            deploy = self.toolbox._pending_deploys.get(value)
+            if not deploy:
+                await chat.say("❌ Transfer deploy not found. Please try again.")
+                return
+            try:
+                await casper.put_deploy(casper.NODES[transfer.network], deploy)
+                self.agent.remember(chat_id, f"User confirmed transfer of {transfer.amount_cspr} CSPR to {transfer.recipient}. Deploy hash: {transfer.deploy_hash}")
+                await chat.say(f"✅ Transfer sent!\nAmount: {transfer.amount_cspr} CSPR\nTo: {transfer.recipient[:20]}...{transfer.recipient[-8:]}\nDeploy: {transfer.deploy_hash[:16]}...\n\nUse track_deploy to check if it went through.")
+            except Exception as exc:
+                await chat.say(f"❌ Transfer failed: {exc}")
+            finally:
+                self.toolbox.pending_transfers.pop(value, None)
+                self.toolbox._pending_deploys.pop(value, None)
+        elif action == "xfer_no":
+            transfer = self.toolbox.pending_transfers.get(value)
+            await query.edit_message_reply_markup(reply_markup=None)
+            if transfer:
+                self.toolbox.pending_transfers.pop(value, None)
+                self.toolbox._pending_deploys.pop(value, None)
+                self.agent.remember(chat_id, "User cancelled the CSPR transfer.")
+            await chat.say("❌ Transfer cancelled.")
         elif action == "ok":
             # Token creation is now handled by the Mini App (Ghostminter /tokens/build → sign → /tokens/submit)
             # This button should not appear anymore, but if it does, just tell the user to use the Mini App

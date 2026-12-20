@@ -141,8 +141,9 @@ class TrappistClient:
         raise TrappistError("Could not upload the image (all hosts failed)")
 
     async def reupload_permanent(self, url: str) -> str:
-        """Download a file from a temporary URL (e.g. WaveSpeed CloudFront) and re-upload it to catbox.moe
-        for a permanent URL that never expires. Returns the catbox URL, or the original URL on failure."""
+        """Download a file from a temporary URL (e.g. WaveSpeed CloudFront) and re-upload it
+        to the TrappistAI backend (R2/CloudFront) for a permanent URL that never expires.
+        Returns the permanent URL, or the original URL on failure."""
         try:
             # Download the file
             resp = await self.http.get(url, timeout=120)
@@ -151,17 +152,34 @@ class TrappistClient:
             content = resp.content
             # Detect extension from URL
             ext = ".mp4" if ".mp4" in url else ".mp3" if ".mp3" in url else ".png" if ".png" in url else ".jpg"
-            return await self._upload_to_catbox(content, ext)
+            return await self._upload_to_backend(content, ext)
         except Exception as exc:
             log.warning("reupload_permanent failed for %s: %s", url, exc)
             return url
 
     async def reupload_permanent_bytes(self, data: bytes, ext: str = ".mp3") -> str:
-        """Upload raw bytes to catbox.moe for a permanent URL. Returns the catbox URL."""
-        return await self._upload_to_catbox(data, ext)
+        """Upload raw bytes to the TrappistAI backend for a permanent URL. Returns the URL."""
+        return await self._upload_to_backend(data, ext)
 
-    async def _upload_to_catbox(self, data: bytes, ext: str) -> str:
-        """Upload bytes to catbox.moe. Returns the permanent URL, or raises on failure."""
+    async def _upload_to_backend(self, data: bytes, ext: str) -> str:
+        """Upload bytes to the TrappistAI backend (R2/CloudFront). Returns the permanent URL.
+        Falls back to catbox.moe if the backend is not available."""
+        # Try TrappistAI upload-asset endpoint first
+        try:
+            import base64 as _b64
+            b64 = _b64.b64encode(data).decode()
+            response = await self.http.post(
+                f"{self.settings.trappist_api}/api/v1/agent/upload-asset",
+                json={"wallet": self.key.public_key_hex, "image_base64": b64, "ext": ext},
+                timeout=120,
+            )
+            if response.status_code == 200:
+                result = response.json()
+                if "url" in result:
+                    return result["url"]
+        except Exception as exc:
+            log.warning("backend upload failed: %s", exc)
+        # Fallback: catbox.moe
         try:
             upload_resp = await self.http.post(
                 "https://catbox.moe/user/api.php",
@@ -176,7 +194,7 @@ class TrappistClient:
             log.warning("catbox upload failed: HTTP %s", upload_resp.status_code)
         except Exception as exc:
             log.warning("catbox upload error: %s", exc)
-        raise TrappistError("Could not upload to catbox.moe")
+        raise TrappistError("Could not upload asset (backend and catbox both failed)")
 
     async def remove_background(self, image_url: str, approve: x402.Approve | None = None) -> RemovedBackground:
         """Remove the background of an image (paid with x402, ~$0.015). Returns a transparent PNG URL."""

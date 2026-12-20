@@ -72,6 +72,20 @@ class PendingLogo:
     created: float
 
 
+@dataclass
+class PendingTransfer:
+    """A CSPR transfer waiting for the human's button confirmation"""
+
+    id: str
+    chat_id: int
+    user_id: int
+    network: str
+    recipient: str
+    amount_cspr: float
+    deploy_hash: str
+    created: float
+
+
 TOOLS = [
     {
         "type": "function",
@@ -333,11 +347,11 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "get_account_info",
-            "description": "Get on-chain info about a Casper account on BOTH mainnet and testnet: balance, nonce (number of transactions sent), named keys. The nonce tells you how active a wallet is. Compare networks to see where the wallet is really used.",
+            "description": "Get on-chain info about a Casper account on BOTH mainnet and testnet: balance, nonce (number of transactions sent), named keys. The nonce tells you how active a wallet is. Compare networks to see where the wallet is really used. Accepts both 01 (Ed25519) and 02 (secp256k1) public keys.",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "public_key_hex": {"type": "string", "description": "The account public key (02... hex). If omitted, uses the bot wallet."},
+                    "public_key_hex": {"type": "string", "description": "The account public key (01... for Ed25519 or 02... for secp256k1). If omitted, uses the bot wallet."},
                 },
             },
         },
@@ -367,6 +381,29 @@ TOOLS = [
     {
         "type": "function",
         "function": {
+            "name": "get_cspr_price",
+            "description": "Get the current Casper (CSPR) price in USD and other currencies, plus 24h change. Use this when the user asks about CSPR price or market data.",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_token_holders",
+            "description": "Get the list of holders for a CEP-18 token on Casper. Returns each holder's address and balance. Use this to see who owns a token.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "token_hash": {"type": "string", "description": "The token contract hash (hash-abc... or abc...)"},
+                    "network": {"type": "string", "description": "mainnet or testnet (default: current network)"},
+                },
+                "required": ["token_hash"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "find_token",
             "description": (
                 "Find a token on Ghostminter by its symbol (ticker). Use this AFTER the user signs a token creation "
@@ -381,6 +418,46 @@ TOOLS = [
                     "network": {"type": "string", "enum": ["testnet", "mainnet"], "description": "The network to search on (default: current network)"},
                 },
                 "required": ["symbol"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "transfer_cspr",
+            "description": (
+                "Prepare a CSPR transfer from the bot's wallet to another Casper address. "
+                "The transfer is NOT executed immediately — it creates a pending transfer that the user must confirm "
+                "with a button (like token creation). The user sees the recipient address and amount before confirming. "
+                "Use this when the user asks to send CSPR to someone. "
+                "The recipient must be a valid Casper public key (01... for Ed25519 or 02... for secp256k1)."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "recipient": {"type": "string", "description": "The recipient's Casper public key (01... or 02...)"},
+                    "amount_cspr": {"type": "number", "description": "The amount of CSPR to send (e.g. 5.0 for 5 CSPR)"},
+                },
+                "required": ["recipient", "amount_cspr"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "track_deploy",
+            "description": (
+                "Check the status of a Casper deploy (transaction) by its deploy hash. "
+                "Returns the execution result: pending, executed, or failed, plus the cost in CSPR. "
+                "Use this after a transfer or token creation to check if it went through."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "deploy_hash": {"type": "string", "description": "The deploy hash (hex string, with or without 'hash-' prefix)"},
+                    "network": {"type": "string", "enum": ["testnet", "mainnet"], "description": "The network to check on (default: current network)"},
+                },
+                "required": ["deploy_hash"],
             },
         },
     },
@@ -452,6 +529,7 @@ class Toolbox:
         self._assets_path: Path = settings.data_dir / "assets.json"
         self.pending: dict[str, Pending] = {}
         self.pending_logos: dict[str, PendingLogo] = {}
+        self.pending_transfers: dict[str, PendingTransfer] = {}
         self.active_jobs: dict[int, list] = {}  # chat_id → [{job_id, kind, started_at}]
         self.delivered_jobs: dict[int, list] = {}  # chat_id → [{kind, url, delivered_at}]
         self.assets: dict[int, dict] = {}  # chat_id → {"logo": url, "video": url, "music": url, ...}
@@ -477,7 +555,11 @@ class Toolbox:
                    "get_account_info": self._get_account_info,
                    "get_latest_block": self._get_latest_block,
                    "get_token_info": self._get_token_info,
-                   "find_token": self._find_token}.get(name)
+                   "get_cspr_price": self._get_cspr_price,
+                   "get_token_holders": self._get_token_holders,
+                   "find_token": self._find_token,
+                   "transfer_cspr": self._transfer_cspr,
+                   "track_deploy": self._track_deploy}.get(name)
         if handler is None:
             return {"error": f"Unknown tool {name}"}
         try:
@@ -495,16 +577,33 @@ class Toolbox:
         current = self.sites.load(chat_id)
         modify = bool(args.get("modify")) and current is not None
         html = await website.write_page(self.llm, instructions, current.html if modify else None)
-        # a rewrite keeps the same public address, a brand new site gets its own
+        # Verify the HTML is valid and not empty
+        if not html or len(html.strip()) < 200:
+            return {"error": "The generated HTML is too short or empty. Please try again with more details."}
+        if "<body" not in html.lower() or "</body>" not in html.lower():
+            return {"error": "The generated HTML is missing a body tag. Please try again."}
+        # Save the site
         path = self.sites.save(chat_id, website.Site(html, current.url, current.netlify_site_id) if modify
                                else website.Site(html))
         # Store the HTML content as an asset so it's saved in sessions
         self.store_asset(chat_id, "website_html", html[:5000])  # first 5000 chars for context
         if current and current.url:
             self.store_asset(chat_id, "website", current.url)
-        await chat.document(path, "Your website (open it in a browser). Say the word to put it online for free.")
+        # Create a ZIP with a folder containing index.html (for Netlify Drop)
+        import zipfile as _zip
+        import tempfile as _temp
+        zip_path = _temp.NamedTemporaryFile(suffix=".zip", delete=False).name
+        site_name = f"trappy-site-{chat_id}"
+        with _zip.ZipFile(zip_path, "w", _zip.ZIP_DEFLATED) as zf:
+            zf.writestr(f"{site_name}/index.html", html)
+        # Send the HTML + ZIP with Approve/Regenerate/Publish buttons
+        if hasattr(chat, 'ask_website_approval'):
+            await chat.ask_website_approval(chat_id, str(path), zip_path)
+        else:
+            await chat.document(path, "Your website (open it in a browser).")
+            await chat.document(zip_path, "📦 ZIP (drag to Netlify Drop to publish). Say 'publie' to put it online.")
         return {"sent_to_user": True, "bytes": len(html.encode()), "online": bool(modify and current.url),
-                "note": "Not published yet: only publish if the user asks. The HTML is saved in assets."}
+                "note": "Not published yet. The user sees Approve/Regenerate/Publish buttons. Wait for their choice."}
 
     async def _publish_website(self, args, chat_id, user_id, chat) -> dict:
         site = self.sites.load(chat_id)
@@ -531,8 +630,8 @@ class Toolbox:
         pending = PendingLogo(uuid.uuid4().hex[:12], chat_id, user_id, prompt, image.url, self.clock())
         self.pending_logos[pending.id] = pending
         await chat.ask_logo_approval(pending, image.cost_usd)
-        return {"sent_to_user": True, "url": image.url, "paid_usd": image.cost_usd,
-                "note": "The user sees Approve / Regenerate buttons. Wait for their choice."}
+        return {"sent_to_user": True, "url": image.url, "paid_usd": image.cost_usd, "payment_tx": image.payment_tx,
+                "note": "The user sees Approve / Regenerate buttons. Wait for their choice. Payment tx: " + image.payment_tx}
 
     async def _edit_image(self, args, chat_id, user_id, chat) -> dict:
         image_url = str(args.get("image_url", "")).strip()
@@ -549,8 +648,8 @@ class Toolbox:
         # Re-upload to catbox for permanent URL
         asyncio.create_task(self._reupload_asset(chat_id, "edited_image", image.url, "edited_image", chat))
         await chat.photo(image.url, f"Edited image (paid ${image.cost_usd:.2f} with x402)\nDoes it look good?")
-        return {"url": image.url, "paid_usd": image.cost_usd, "sent_to_user": True,
-                "note": "The edited image was sent to the user. Ask if they want to keep it or edit again."}
+        return {"url": image.url, "paid_usd": image.cost_usd, "payment_tx": image.payment_tx, "sent_to_user": True,
+                "note": "The edited image was sent to the user. Payment tx: " + image.payment_tx}
 
     async def _remove_background(self, args, chat_id, user_id, chat) -> dict:
         image_url = str(args.get("image_url", "")).strip()
@@ -572,7 +671,7 @@ class Toolbox:
                 await chat.photo(result.url, f"Background removed (paid ${result.cost_usd:.2f} with x402)")
         except Exception:
             await chat.photo(result.url, f"Background removed (paid ${result.cost_usd:.2f} with x402)")
-        return {"sent_to_user": True, "url": result.url, "paid_usd": result.cost_usd}
+        return {"sent_to_user": True, "url": result.url, "paid_usd": result.cost_usd, "payment_tx": result.payment_tx}
 
     def _job_count(self, chat_id: int) -> int:
         """How many background jobs are running for this chat."""
@@ -701,8 +800,8 @@ class Toolbox:
             return {"error": "Music generation started but no job_id returned. Cannot poll."}
         self._add_job(chat_id, job.job_id, "music")
         asyncio.create_task(self._poll_and_deliver(job.job_id, chat_id, chat, "music", job.cost_usd))
-        return {"status": "started", "paid_usd": job.cost_usd,
-                "note": "Music is generating in the background (2-10 min). Tell the user it's started and you'll notify them when ready. Continue chatting normally."}
+        return {"status": "started", "paid_usd": job.cost_usd, "payment_tx": job.payment_tx,
+                "note": "Music is generating in the background (2-10 min). Tell the user it's started and you'll notify them when ready. Payment tx: " + job.payment_tx}
 
     async def _generate_3d(self, args, chat_id, user_id, chat) -> dict:
         if self._has_job_kind(chat_id, "3D"):
@@ -721,8 +820,8 @@ class Toolbox:
             return {"error": str(exc)}
         self._add_job(chat_id, job.job_id, "3D model")
         asyncio.create_task(self._poll_and_deliver(job.job_id, chat_id, chat, "3D model", job.cost_usd))
-        return {"status": "started", "paid_usd": job.cost_usd,
-                "note": "3D model is generating in the background (2-10 min). Tell the user it's started and you'll notify them when ready. Continue chatting normally."}
+        return {"status": "started", "paid_usd": job.cost_usd, "payment_tx": job.payment_tx,
+                "note": "3D model is generating in the background (2-10 min). Tell the user it's started and you'll notify them when ready. Payment tx: " + job.payment_tx}
 
     async def _generate_video(self, args, chat_id, user_id, chat) -> dict:
         if self._has_job_kind(chat_id, "video"):
@@ -756,8 +855,8 @@ class Toolbox:
             return {"error": "Video generation started but no job_id returned. Cannot poll."}
         self._add_job(chat_id, job.job_id, f"video ({duration}s)")
         asyncio.create_task(self._poll_and_deliver(job.job_id, chat_id, chat, "video", job.cost_usd))
-        return {"status": "started", "paid_usd": job.cost_usd,
-                "note": "Video is generating in the background (2-10 min). Tell the user it's started and you'll notify them when ready. Continue chatting normally."}
+        return {"status": "started", "paid_usd": job.cost_usd, "payment_tx": job.payment_tx,
+                "note": "Video is generating in the background (2-10 min). Tell the user it's started and you'll notify them when ready. Payment tx: " + job.payment_tx}
 
     async def _tts(self, args, chat_id, user_id, chat) -> dict:
         text = str(args.get("text", "")).strip()
@@ -782,11 +881,11 @@ class Toolbox:
         try:
             permanent_url = await self.client.reupload_permanent_bytes(audio_bytes, ".mp3")
             self.store_asset(chat_id, "tts", permanent_url)
-            return {"sent_to_user": True, "paid_usd": result.cost_usd, "voice": result.voice,
+            return {"sent_to_user": True, "paid_usd": result.cost_usd, "payment_tx": result.payment_tx, "voice": result.voice,
                     "url": permanent_url,
-                    "note": f"Voice note saved at {permanent_url}. You can use this URL in a website."}
+                    "note": f"Voice note saved at {permanent_url}. Payment tx: " + result.payment_tx}
         except Exception:
-            return {"sent_to_user": True, "paid_usd": result.cost_usd, "voice": result.voice}
+            return {"sent_to_user": True, "paid_usd": result.cost_usd, "payment_tx": result.payment_tx, "voice": result.voice}
 
     async def _check_job(self, args, chat_id, user_id, chat) -> dict:
         job_id = str(args.get("job_id", "")).strip()
@@ -857,10 +956,13 @@ class Toolbox:
             assets = self.get_assets(chat_id)
             if "website" in assets:
                 project_url = assets["website"]
+        if not project_url:
+            return {"error": "No website link found. Either publish a website first (publish_website), "
+                             "or provide a project_url (the website or Telegram link for the token)."}
         request = TokenRequest(
             name=str(args.get("name", "")), symbol=str(args.get("symbol", "")),
             description=str(args.get("description", "")), logo_url=logo_url or "https://logo.pending",
-            initial_buy_cspr=buy, project_uri=project_url or token_flow.DEFAULT_PROJECT_URI,
+            initial_buy_cspr=buy, project_uri=project_url,
         ).normalized()
         request.check()  # cheap checks first: nothing is paid for an invalid request
 
@@ -936,22 +1038,63 @@ class Toolbox:
             return {"url": url, "error": f"Screenshot failed: {exc}"}
 
     async def _get_account_info(self, args, chat_id, user_id, chat) -> dict:
-        pk = str(args.get("public_key_hex") or self.key.public_key_hex).strip()
-        if not pk.startswith("02") or len(pk) < 60:
+        pk = str(args.get("public_key_hex") or "").strip()
+        if not pk:
             pk = self.key.public_key_hex  # fallback to bot wallet
-        # Scan both networks so the LLM can compare and understand the full picture
-        results = {}
+        # Accept both 01 (Ed25519) and 02 (secp256k1) public keys
+        if not (pk.startswith("01") or pk.startswith("02")) or len(pk) < 60:
+            pk = self.key.public_key_hex  # fallback to bot wallet
+        # Try cspr.cloud API first (shows real balance including secondary purses)
+        cloud_results = await self._cspr_cloud_account(pk)
+        # Also scan via RPC nodes for nonce and named keys
+        rpc_results = {}
         for net in ("mainnet", "testnet"):
             try:
                 info = await casper.get_account_info(casper.NODES[net], pk)
                 if info:
-                    results[net] = info
+                    rpc_results[net] = info
             except casper.CasperError as exc:
-                results[net] = {"error": str(exc)}
+                rpc_results[net] = {"error": str(exc)}
+        # Merge: use cspr.cloud balance if available, RPC for nonce/named_keys
+        results = {}
+        for net in ("mainnet", "testnet"):
+            cloud = cloud_results.get(net, {})
+            rpc = rpc_results.get(net, {})
+            if cloud or rpc:
+                results[net] = {
+                    "balance_cspr": cloud.get("balance_cspr", rpc.get("balance_cspr", 0)),
+                    "nonce": rpc.get("nonce", 0),
+                    "named_keys": rpc.get("named_keys", []),
+                }
+                if cloud.get("balance_cspr", 0) > 0 and rpc.get("balance_cspr", 0) == 0:
+                    results[net]["note"] = "Balance from cspr.cloud (includes secondary purses)"
         if not results:
             return {"public_key": pk, "error": "Account not found on any network"}
         return {"public_key": pk, "networks": results,
                 "note": "Scanned both mainnet and testnet. Use the network with the higher nonce for activity."}
+
+    async def _cspr_cloud_account(self, public_key: str) -> dict:
+        """Query cspr.cloud API for account balance (includes secondary purses)."""
+        import httpx as _httpx
+        api_key = self.settings.cspr_cloud_key
+        if not api_key:
+            return {}
+        results = {}
+        for net, base_url in [("mainnet", "https://api.cspr.cloud"), ("testnet", "https://api.testnet.cspr.cloud")]:
+            try:
+                async with _httpx.AsyncClient(timeout=15) as client:
+                    resp = await client.get(
+                        f"{base_url}/accounts/{public_key}",
+                        headers={"authorization": api_key},
+                        timeout=15,
+                    )
+                    if resp.status_code == 200:
+                        data = resp.json().get("data", {})
+                        balance = int(data.get("balance", 0) or 0)
+                        results[net] = {"balance_cspr": round(balance / 1_000_000_000, 2)}
+            except Exception:
+                pass
+        return results
 
     async def _get_latest_block(self, args, chat_id, user_id, chat) -> dict:
         results = {}
@@ -1020,6 +1163,188 @@ class Toolbox:
                 }
         except Exception as exc:
             return {"error": f"Could not reach Ghostminter: {exc}"}
+
+    async def _get_cspr_price(self, args, chat_id, user_id, chat) -> dict:
+        """Get current CSPR price from cspr.cloud API."""
+        import httpx as _httpx
+        api_key = self.settings.cspr_cloud_key
+        if not api_key:
+            # Fallback: use web_search to find the price
+            return {"error": "CSPR_CLOUD_KEY not configured. Use web_search to look up the current CSPR price."}
+        try:
+            async with _httpx.AsyncClient(timeout=15) as client:
+                resp = await client.get(
+                    "https://api.cspr.cloud/currency-rates/latest",
+                    headers={"authorization": api_key},
+                    timeout=15,
+                )
+                if resp.status_code != 200:
+                    return {"error": f"cspr.cloud API returned {resp.status_code}"}
+                data = resp.json()
+                # Find USD rate
+                rates = data.get("data", []) if isinstance(data, dict) else []
+                usd_rate = None
+                for r in rates:
+                    if str(r.get("currency", "")).upper() == "USD":
+                        usd_rate = r
+                        break
+                if not usd_rate:
+                    return {"error": "USD rate not found in cspr.cloud response"}
+                return {
+                    "price_usd": float(usd_rate.get("rate", 0)),
+                    "currency": "USD",
+                    "source": "cspr.cloud",
+                    "note": "This is the current CSPR price in USD.",
+                }
+        except Exception as exc:
+            return {"error": f"Could not fetch CSPR price: {exc}"}
+
+    async def _get_token_holders(self, args, chat_id, user_id, chat) -> dict:
+        """Get token holders from cspr.cloud API."""
+        import httpx as _httpx
+        token_hash = str(args.get("token_hash", "")).strip()
+        if not token_hash:
+            return {"error": "Give a token contract hash (hash-abc...)"}
+        if not token_hash.startswith("hash-"):
+            token_hash = f"hash-{token_hash}"
+        network = str(args.get("network", "")).strip().lower() or self.network_of(chat_id)
+        if network not in ("mainnet", "testnet"):
+            network = self.network_of(chat_id)
+        api_key = self.settings.cspr_cloud_key
+        if not api_key:
+            return {"error": "CSPR_CLOUD_KEY not configured. Set it in .env to enable token holder lookups."}
+        base_url = "https://api.testnet.cspr.cloud" if network == "testnet" else "https://api.cspr.cloud"
+        try:
+            async with _httpx.AsyncClient(timeout=30) as client:
+                resp = await client.get(
+                    f"{base_url}/ft-token-ownership?contract_hash={token_hash}&page=1&page_size=20",
+                    headers={"authorization": api_key},
+                    timeout=30,
+                )
+                if resp.status_code != 200:
+                    return {"error": f"cspr.cloud API returned {resp.status_code}"}
+                data = resp.json()
+                holders = data.get("data", [])
+                result = []
+                for h in holders[:20]:
+                    result.append({
+                        "address": h.get("account_hash", h.get("owner_public_key", "")),
+                        "balance": h.get("amount", h.get("balance", "0")),
+                    })
+                return {
+                    "token_hash": token_hash,
+                    "network": network,
+                    "holder_count": len(result),
+                    "holders": result,
+                    "note": f"Found {len(result)} holders for this token on {network}.",
+                }
+        except Exception as exc:
+            return {"error": f"Could not fetch token holders: {exc}"}
+
+    async def _transfer_cspr(self, args, chat_id, user_id, chat) -> dict:
+        """Prepare a CSPR transfer — the user must confirm with a button before it's sent."""
+        recipient = str(args.get("recipient", "")).strip()
+        if not (recipient.startswith("01") or recipient.startswith("02")) or len(recipient) < 60:
+            return {"error": "Give a valid Casper public key (01... for Ed25519 or 02... for secp256k1)"}
+        try:
+            amount = float(str(args.get("amount_cspr", "0")))
+        except (ValueError, TypeError):
+            return {"error": "amount_cspr must be a number (e.g. 5.0)"}
+        if amount <= 0:
+            return {"error": "amount_cspr must be greater than 0"}
+        if amount < 2.5:
+            return {"error": "Minimum transfer is 2.5 CSPR on Casper mainnet (network requirement). Use 2.5 or more."}
+        network = self.network_of(chat_id)
+        # Check balance
+        balance_motes = await casper.get_balance_motes(casper.NODES[network], self.key.public_key_hex)
+        amount_motes = int(amount * casper.MOTES_PER_CSPR)
+        if amount_motes + 100_000_000 > balance_motes:  # +1 CSPR for gas
+            return {"error": f"Insufficient balance: you have {_cspr(Decimal(balance_motes) / casper.MOTES_PER_CSPR)} CSPR, "
+                    f"need {amount} CSPR + 0.1 CSPR gas"}
+        # Build and sign the transfer deploy (but DON'T send it yet)
+        deploy = casper.build_transfer_deploy(
+            key=self.key,
+            to_public_key_hex=recipient,
+            amount_motes=amount_motes,
+            chain_name=casper.CHAIN_NAMES[network],
+            transfer_id=int(time.time()),
+        )
+        deploy_hash = deploy["hash"]
+        # Create a pending transfer
+        pending = PendingTransfer(
+            id=uuid.uuid4().hex[:12],
+            chat_id=chat_id,
+            user_id=user_id,
+            network=network,
+            recipient=recipient,
+            amount_cspr=amount,
+            deploy_hash=deploy_hash,
+            created=self.clock(),
+        )
+        self.pending_transfers[pending.id] = pending
+        # Store the deploy for later submission
+        self._pending_deploys = getattr(self, "_pending_deploys", {})
+        self._pending_deploys[pending.id] = deploy
+        # Ask the user to confirm
+        summary = (
+            f"💸 Transfer CSPR\n\n"
+            f"Amount: {amount} CSPR\n"
+            f"To: {recipient[:20]}...{recipient[-8:]}\n"
+            f"Network: {network.upper()}\n"
+            f"Gas: ~0.1 CSPR\n"
+            f"Total: {amount + 0.1:.1f} CSPR\n\n"
+        )
+        if network == "mainnet":
+            summary += "⚠️ This spends REAL CSPR.\n"
+        summary += "\nTap ✅ Confirm to send, or ❌ Cancel."
+        # Send with confirmation buttons
+        from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+        keyboard = InlineKeyboardMarkup([[
+            InlineKeyboardButton("✅ Confirm Transfer", callback_data=f"xfer_ok:{pending.id}"),
+            InlineKeyboardButton("❌ Cancel", callback_data=f"xfer_no:{pending.id}"),
+        ]])
+        await chat.bot.send_message(chat_id, summary, reply_markup=keyboard)
+        return {"sent_to_user": True, "transfer_id": pending.id, "deploy_hash": deploy_hash,
+                "amount_cspr": amount, "recipient": recipient, "network": network,
+                "note": "Transfer prepared. The user must tap Confirm to send. Do NOT say the transfer is done until the user confirms."}
+
+    async def _track_deploy(self, args, chat_id, user_id, chat) -> dict:
+        """Check the status of a deploy on the Casper blockchain."""
+        deploy_hash = str(args.get("deploy_hash", "")).strip()
+        if not deploy_hash:
+            return {"error": "Give a deploy hash (hex string)"}
+        if deploy_hash.startswith("hash-"):
+            deploy_hash = deploy_hash[5:]
+        network = str(args.get("network", "")).strip().lower() or self.network_of(chat_id)
+        if network not in ("testnet", "mainnet"):
+            network = self.network_of(chat_id)
+        try:
+            result = await casper.rpc(casper.NODES[network], "info_get_deploy", {"deploy_hash": deploy_hash})
+            deploy = result.get("deploy", {})
+            execution_results = result.get("execution_results", [])
+            if not execution_results:
+                return {"deploy_hash": deploy_hash, "network": network, "status": "pending",
+                        "note": "Deploy not found yet. It may still be propagating — wait 10-30 seconds and check again. This is normal for fresh deploys."}
+            exec_result = execution_results[0]
+            result_type = exec_result.get("result", {})
+            status = result_type.get("Success", "") if "Success" in result_type else "failed"
+            cost = result_type.get("cost", "0") if "Success" in result_type else result_type.get("Failure", {}).get("cost", "0")
+            is_success = "Success" in result_type
+            info = {
+                "deploy_hash": deploy_hash,
+                "network": network,
+                "status": "executed" if is_success else "failed",
+                "cost_motes": int(cost) if cost else 0,
+                "cost_cspr": round(int(cost) / casper.MOTES_PER_CSPR, 4) if cost else 0,
+            }
+            if not is_success:
+                info["error"] = result_type.get("Failure", {}).get("effect", {}).get("errorMessage", "Unknown error")
+            return info
+        except casper.CasperError as exc:
+            return {"deploy_hash": deploy_hash, "network": network, "status": "pending",
+                    "note": f"Deploy not found yet: {exc}"}
+        except Exception as exc:
+            return {"error": f"Could not check deploy: {exc}"}
 
     def _summary(self, network: str, request: TokenRequest, cost: dict) -> str:
         lines = [
